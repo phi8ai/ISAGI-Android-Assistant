@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -90,3 +90,17 @@ jobs:
           name: ISAGI-release-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      - name: Publish direct APK download
+        if: steps.release-secrets.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.3.0
+          name: ISAGI v0.3.0
+          body: |
+            ISAGI Android Assistant v0.3.0
+            Signed release APK. Download app-release.apk below and install on Android.
+          files: app/build/outputs/apk/release/app-release.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
