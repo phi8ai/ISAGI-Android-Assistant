@@ -11,6 +11,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,32 +27,111 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 36, 28, 28); setBackgroundColor(android.graphics.Color.rgb(10, 10, 14)) }
-        val title = TextView(this).apply { text = "ISAGI"; textSize = 34f; setTextColor(android.graphics.Color.WHITE); gravity = Gravity.CENTER }
-        val subtitle = TextView(this).apply { text = "Your second self. Built to help you think clearly and act deliberately."; textSize = 15f; gravity = Gravity.CENTER; setTextColor(android.graphics.Color.LTGRAY); setPadding(0, 12, 0, 28) }
-        output = TextView(this).apply { text = "ISAGI is ready. This prototype uses voice only when you tap the button."; textSize = 17f; setTextColor(android.graphics.Color.WHITE); setPadding(18, 22, 18, 22); setBackgroundColor(android.graphics.Color.rgb(28, 25, 36)) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 36, 28, 28)
+            setBackgroundColor(android.graphics.Color.rgb(10, 10, 14))
+        }
+        val title = TextView(this).apply {
+            text = "ISAGI"
+            textSize = 34f
+            setTextColor(android.graphics.Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        val subtitle = TextView(this).apply {
+            text = "Your second self. Think clearly. Act deliberately."
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.LTGRAY)
+            setPadding(0, 12, 0, 28)
+        }
+        output = TextView(this).apply {
+            text = "ISAGI is ready. Voice starts only when you tap the button. Your saved notes stay on this device."
+            textSize = 17f
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(18, 22, 18, 22)
+            setBackgroundColor(android.graphics.Color.rgb(28, 25, 36))
+        }
         val scroll = ScrollView(this).apply { addView(output) }
-        root.addView(title); root.addView(subtitle); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(title)
+        root.addView(subtitle)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(makeButton("Set as default assistant") { requestAssistantRole() })
         root.addView(makeButton("Speak to ISAGI") { startVoiceInput() })
         root.addView(makeButton("Read response aloud") { speak(output.text.toString()) })
+
+        val memoryTitle = TextView(this).apply {
+            text = "PRIVATE MEMORY · STORED ON THIS PHONE"
+            textSize = 13f
+            setTextColor(android.graphics.Color.LTGRAY)
+            setPadding(0, 24, 0, 8)
+        }
+        val memoryInput = EditText(this).apply {
+            hint = "A goal, preference, or note to remember"
+            setTextColor(android.graphics.Color.WHITE)
+            setHintTextColor(android.graphics.Color.GRAY)
+            setSingleLine(false)
+            setBackgroundColor(android.graphics.Color.rgb(28, 25, 36))
+        }
+        val memoryStore = MemoryStore(this)
+        val memoryView = TextView(this).apply {
+            textSize = 14f
+            setTextColor(android.graphics.Color.LTGRAY)
+            setPadding(0, 8, 0, 8)
+        }
+        fun refreshMemory() {
+            val saved = memoryStore.all()
+            memoryView.text = if (saved.isEmpty()) "No saved notes yet." else saved.mapIndexed { index, note -> "${index + 1}. $note" }.joinToString("\n")
+        }
+        root.addView(memoryTitle)
+        root.addView(memoryInput)
+        root.addView(makeButton("Save to private memory") {
+            val note = memoryInput.text.toString()
+            if (memoryStore.add(note)) {
+                memoryInput.text.clear()
+                refreshMemory()
+                output.text = "Saved on this phone. You can review or clear your notes here."
+            } else {
+                output.text = "Enter a note of up to 500 characters."
+            }
+        })
+        root.addView(memoryView)
+        root.addView(makeButton("Clear all saved memory") {
+            memoryStore.clear()
+            refreshMemory()
+            output.text = "Your saved notes were cleared from this app."
+        })
+        refreshMemory()
         setContentView(root)
     }
 
-    private fun makeButton(label: String, action: () -> Unit): Button = Button(this).apply { text = label; setOnClickListener { action() } }
+    private fun makeButton(label: String, action: () -> Unit): Button = Button(this).apply {
+        text = label
+        setOnClickListener { action() }
+    }
 
     private fun requestAssistantRole() {
-        val roleManager = getSystemService(Context.ROLE_SERVICE) as RoleManager
-        if (!roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) { output.text = "This Android version does not expose the assistant role. You can still use ISAGI from its app icon."; return }
-        if (roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) { output.text = "ISAGI is already your default assistant."; return }
+        val manager = getSystemService(Context.ROLE_SERVICE) as RoleManager
+        if (!manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+            output.text = "This Android version does not expose the assistant role. You can still use ISAGI from its app icon."
+            return
+        }
+        if (manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+            output.text = "ISAGI is already your default assistant."
+            return
+        }
         @Suppress("DEPRECATION")
-        startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), requestAssistant)
+        startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), requestAssistant)
     }
 
     private fun startVoiceInput() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { output.text = "Speech recognition is not available on this device."; return }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            output.text = "Speech recognition is not available on this device."
+            return
+        }
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudio); return
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudio)
+            return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -65,20 +145,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Deprecated("Android activity result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == requestAssistant && resultCode == RESULT_OK) output.text = "ISAGI is now selected as your default assistant. Android controls when it can be invoked."
-        else if (requestCode == requestSpeech && resultCode == RESULT_OK) {
+        if (requestCode == requestAssistant && resultCode == RESULT_OK) {
+            output.text = "ISAGI is now selected as your default assistant. Android controls when it can be invoked."
+        } else if (requestCode == requestSpeech && resultCode == RESULT_OK) {
             val phrase = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            if (phrase.isNotBlank()) { output.text = "You said: $phrase\n\nI'm ISAGI. Voice input is connected; the reasoning and device-action engine is the next development milestone."; speak("I heard you say: $phrase. I'm ISAGI. The assistant engine is being built.") }
+            if (phrase.isNotBlank()) {
+                output.text = "You said: $phrase\n\nVoice input is connected. The AI reasoning and device-action engine is the next development milestone."
+                speak("I heard you say: $phrase. I'm ISAGI. The assistant engine is being built.")
+            }
         }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == requestAudio && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceInput()
-        else if (requestCode == requestAudio) output.text = "Microphone permission was not granted. You can still use ISAGI with text-based features as they are added."
+        else if (requestCode == requestAudio) output.text = "Microphone permission was not granted. Text and memory features remain available."
     }
 
-    private fun speak(message: String) { tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "isagi-response") }
-    override fun onInit(status: Int) { if (status == TextToSpeech.SUCCESS) tts?.language = Locale.getDefault() }
-    override fun onDestroy() { tts?.stop(); tts?.shutdown(); super.onDestroy() }
+    private fun speak(message: String) {
+        tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "isagi-response")
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) tts?.language = Locale.getDefault()
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
 }
