@@ -3,10 +3,11 @@ package ai.isagi.assistant
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
 
-/** Handles explicit on-device commands. Unknown requests are reserved for the AI layer. */
+/** Handles explicit, allowlisted Android commands. Unknown requests go to the AI layer. */
 class CommandRouter(private val context: Context, private val memory: MemoryStore) {
     data class Result(val message: String, val launchedSystemUi: Boolean = false)
 
@@ -28,8 +29,16 @@ class CommandRouter(private val context: Context, private val memory: MemoryStor
             else Result("Here is what I remember: " + notes.joinToString(". "))
         }
 
-        // Explicit web-search commands. This opens the user's chosen/default search app;
-        // it does not scrape pages or claim to summarize results.
+        val appPrefixes = listOf("open app ", "launch app ", "start app ")
+        val appPrefix = appPrefixes.firstOrNull { normalized.startsWith(it) }
+        if (appPrefix != null) {
+            val requestedName = command.drop(appPrefix.length).trim()
+            if (requestedName.isBlank()) return Result("Tell me which app you want to open.")
+            return openInstalledApp(requestedName)
+        }
+
+        // Explicit web-search commands. The browser is the fallback when the
+        // lightweight in-app research provider has no useful instant answer.
         val searchPrefixes = listOf("search online for ", "search for ", "look up ")
         val searchPrefix = searchPrefixes.firstOrNull { normalized.startsWith(it) }
         if (searchPrefix != null) {
@@ -49,7 +58,7 @@ class CommandRouter(private val context: Context, private val memory: MemoryStor
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     context.startActivity(browserIntent)
                 }
-                Result("I opened a web search for: $query. This first search feature opens results; reading and summarising pages is a later upgrade.", true)
+                Result("I opened a web search for: $query.", true)
             } catch (_: Exception) {
                 Result("I couldn't open a search app or browser on this phone.")
             }
@@ -113,5 +122,26 @@ class CommandRouter(private val context: Context, private val memory: MemoryStor
         }
 
         return null
+    }
+
+    private fun openInstalledApp(requestedName: String): Result {
+        return try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val matches = context.packageManager.queryIntentActivities(
+                launcherIntent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            val match = matches.firstOrNull {
+                it.loadLabel(context.packageManager).toString().equals(requestedName, ignoreCase = true)
+            } ?: return Result("I couldn't find an installed app with the exact name '$requestedName'. Try its launcher name.")
+            val appIntent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(match.activityInfo.packageName, match.activityInfo.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(appIntent)
+            Result("Opening ${match.loadLabel(context.packageManager)}.", true)
+        } catch (_: Exception) {
+            Result("Android didn't allow me to open that app.")
+        }
     }
 }
