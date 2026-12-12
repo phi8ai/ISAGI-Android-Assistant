@@ -6,24 +6,17 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
-
     <application
         android:allowBackup="false"
+        android:icon="@drawable/ic_isagi_launcher"
         android:label="ISAGI"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
-        <activity
-            android:name=".CallAssistantActivity"
-            android:exported="false" />
-        <activity
-            android:name=".LocalAiChatActivity"
-            android:exported="false" />
-        <activity
-            android:name=".MainActivity"
-            android:exported="true">
+        <activity android:name=".CallAssistantActivity" android:exported="false" />
+        <activity android:name=".LocalAiChatActivity" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -33,28 +26,20 @@
             android:name=".IsagiCallScreeningService"
             android:exported="true"
             android:permission="android.permission.BIND_SCREENING_SERVICE">
-            <intent-filter>
-                <action android:name="android.telecom.CallScreeningService" />
-            </intent-filter>
+            <intent-filter><action android:name="android.telecom.CallScreeningService" /></intent-filter>
         </service>
         <service
             android:name=".IsagiVoiceInteractionService"
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION">
-            <intent-filter>
-                <action android:name="android.service.voice.VoiceInteractionService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.voice_interaction"
-                android:resource="@xml/voice_interaction_service" />
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction_service" />
         </service>
         <service
             android:name=".IsagiVoiceInteractionSessionService"
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION">
-            <intent-filter>
-                <action android:name="android.service.voice.VoiceInteractionSessionService" />
-            </intent-filter>
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionSessionService" /></intent-filter>
         </service>
     </application>
 </manifest>

@@ -3,6 +3,8 @@ package ai.isagi.assistant
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
@@ -25,9 +27,11 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
-class LocalAiChatActivity : Activity() {
+class LocalAiChatActivity : Activity(), TextToSpeech.OnInitListener {
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var tts: TextToSpeech? = null
     private lateinit var status: TextView
     private lateinit var transcript: TextView
     private lateinit var promptInput: EditText
@@ -42,6 +46,7 @@ class LocalAiChatActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadConversation()
+        tts = TextToSpeech(this, this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 24, 22, 22)
@@ -93,6 +98,11 @@ class LocalAiChatActivity : Activity() {
         root.addView(status)
         root.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(downloadButton)
+        val voiceButton = Button(this).apply {
+            text = "TALK · USE VOICE"
+            setOnClickListener { startVoiceInput() }
+        }
+        root.addView(voiceButton)
         root.addView(promptInput)
         root.addView(sendButton)
         setContentView(root)
@@ -216,6 +226,7 @@ class LocalAiChatActivity : Activity() {
                 conversation.add(prompt to commandResult.message)
                 trimAndSaveConversation()
                 status.text = if (commandResult.launchedSystemUi) "Opened the requested Android/search screen." else "Handled using an approved on-device command."
+                speakResponse(commandResult.message)
                 return
             }
         }
@@ -245,6 +256,7 @@ class LocalAiChatActivity : Activity() {
                     trimAndSaveConversation()
                     appendMessage("ISAGI", message)
                     status.text = if (fallback?.launchedSystemUi == true) "No instant answer found; opened full browser search." else "No online answer was found."
+                    speakResponse(message)
                     return@launch
                 }
 
@@ -282,6 +294,7 @@ class LocalAiChatActivity : Activity() {
                 conversation.add(prompt to finalAnswer)
                 trimAndSaveConversation()
                 appendMessage("ISAGI", finalAnswer)
+                speakResponse(finalAnswer)
                 status.text = if (research != null) {
                     "Answered using online snippets · check the linked sources for full context."
                 } else {
@@ -325,8 +338,44 @@ class LocalAiChatActivity : Activity() {
         getSharedPreferences(CHAT_PREFS, MODE_PRIVATE).edit().putString(CHAT_HISTORY, array.toString()).apply()
     }
 
+    private fun startVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to ISAGI")
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_VOICE)
+        } catch (_: Exception) {
+            status.text = "No speech recognition app is available. You can still type."
+        }
+    }
+
+    @Deprecated("Android activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_VOICE && resultCode == RESULT_OK) {
+            val phrase = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (phrase.isNotBlank()) {
+                promptInput.setText(phrase)
+                sendPrompt()
+            }
+        }
+    }
+
+    private fun speakResponse(message: String) {
+        if (message.isNotBlank()) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "isagi-answer")
+    }
+
+    override fun onInit(statusCode: Int) {
+        if (statusCode == TextToSpeech.SUCCESS) tts?.language = Locale.getDefault()
+    }
+
     override fun onDestroy() {
         activityScope.cancel()
+        tts?.stop()
+        tts?.shutdown()
         super.onDestroy()
     }
 
@@ -335,10 +384,11 @@ class LocalAiChatActivity : Activity() {
         private const val CHAT_PREFS = "isagi_chat_history"
         private const val CHAT_HISTORY = "turns"
         private const val MAX_TURNS = 12
-        private const val MODEL_FILE_NAME = "qwen3-0.6b-q4_k_m.gguf"
-        private const val MIN_MODEL_BYTES = 450_000_000L
+        private const val REQUEST_VOICE = 5201
+        private const val MODEL_FILE_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+        private const val MIN_MODEL_BYTES = 350_000_000L
         private const val MODEL_URL =
-            "https://huggingface.co/tensorblock/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"
+            "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
         private val LOCAL_SYSTEM_PROMPT = IsagiCoreIdentity.SYSTEM_PROMPT + """
 
 INDEPENDENT ASSISTANT BEHAVIOUR
