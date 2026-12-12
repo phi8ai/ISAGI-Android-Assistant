@@ -61,6 +61,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(makeButton("Open offline AI chat") {
             startActivity(Intent(this, LocalAiChatActivity::class.java))
         })
+        root.addView(makeButton("Call assistant settings") {
+            startActivity(Intent(this, CallAssistantActivity::class.java))
+        })
         val commandInput = EditText(this).apply {
             hint = "Type a command or ask ISAGI anything…"
             setTextColor(android.graphics.Color.WHITE)

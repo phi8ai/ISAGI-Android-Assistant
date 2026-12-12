@@ -9,6 +9,9 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
         <activity
+            android:name=".CallAssistantActivity"
+            android:exported="false" />
+        <activity
             android:name=".LocalAiChatActivity"
             android:exported="false" />
         <activity
@@ -19,6 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".IsagiCallScreeningService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".IsagiVoiceInteractionService"
             android:exported="true"
