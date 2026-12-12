@@ -58,6 +58,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(makeButton("Set as default assistant") { requestAssistantRole() })
         root.addView(makeButton("Speak to ISAGI") { startVoiceInput() })
+        val commandInput = EditText(this).apply {
+            hint = "Type a command… e.g. Remember my goal is to practise daily"
+            setTextColor(android.graphics.Color.WHITE)
+            setHintTextColor(android.graphics.Color.GRAY)
+            setSingleLine(false)
+            minLines = 2
+            setPadding(18, 14, 18, 14)
+            setBackgroundColor(android.graphics.Color.rgb(28, 25, 36))
+        }
+        root.addView(commandInput)
+        root.addView(makeButton("Send command") {
+            val phrase = commandInput.text.toString().trim()
+            if (phrase.isBlank()) {
+                output.text = "Type a command first."
+            } else {
+                val result = CommandRouter(this, memoryStore).handle(phrase)
+                if (result != null) {
+                    output.text = "You: $phrase\\n\\nISAGI: ${result.message}"
+                    speak(result.message)
+                } else {
+                    output.text = "You: $phrase\\n\\nISAGI: I can handle saved-memory commands and opening the alarm screen right now. Open-ended AI chat is still being built."
+                    speak("I can handle memory and alarm commands right now. More skills are coming.")
+                }
+            }
+        })
         root.addView(makeButton("Read response aloud") { speak(output.text.toString()) })
 
         val memoryTitle = TextView(this).apply {
