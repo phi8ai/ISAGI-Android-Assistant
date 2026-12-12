@@ -154,12 +154,17 @@ class LocalAiChatActivity : Activity() {
                 FileOutputStream(partial).use { output ->
                     val buffer = ByteArray(1024 * 1024)
                     var received = 0L
+                    var lastReportedPercent = -1
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
                         received += count
-                        onProgress(received, total)
+                        val percent = if (total > 0L) (received * 100L / total).toInt() else -1
+                        if (percent != lastReportedPercent) {
+                            lastReportedPercent = percent
+                            onProgress(received, total)
+                        }
                     }
                     output.fd.sync()
                 }
@@ -218,7 +223,7 @@ class LocalAiChatActivity : Activity() {
         activityScope.launch {
             try {
                 val memory = memoryStore.all()
-                val recent = conversation.dropLast(1).takeLast(5)
+                val recent = conversation.takeLast(5)
                 val history = recent.joinToString("\n") { (user, assistant) ->
                     "Earlier user: $user\nEarlier ISAGI: $assistant"
                 }
