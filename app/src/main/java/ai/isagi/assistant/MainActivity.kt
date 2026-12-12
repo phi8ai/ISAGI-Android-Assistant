@@ -73,7 +73,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (phrase.isBlank()) {
                 output.text = "Type a command first."
             } else {
-                val result = CommandRouter(this, memoryStore).handle(phrase)
+                val result = CommandRouter(this, MemoryStore(this)).handle(phrase)
                 if (result != null) {
                     output.text = "You: $phrase\\n\\nISAGI: ${result.message}"
                     speak(result.message)
