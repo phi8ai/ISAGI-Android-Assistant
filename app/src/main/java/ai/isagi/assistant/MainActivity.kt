@@ -62,7 +62,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             startActivity(Intent(this, LocalAiChatActivity::class.java))
         })
         val commandInput = EditText(this).apply {
-            hint = "Type a command… e.g. Remember my goal is to practise daily"
+            hint = "Type a command or ask ISAGI anything…"
             setTextColor(android.graphics.Color.WHITE)
             setHintTextColor(android.graphics.Color.GRAY)
             setSingleLine(false)
@@ -71,18 +71,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setBackgroundColor(android.graphics.Color.rgb(28, 25, 36))
         }
         root.addView(commandInput)
-        root.addView(makeButton("Send command") {
+        root.addView(makeButton("Send to ISAGI") {
             val phrase = commandInput.text.toString().trim()
             if (phrase.isBlank()) {
-                output.text = "Type a command first."
+                output.text = "Type a question or command first."
             } else {
                 val result = CommandRouter(this, MemoryStore(this)).handle(phrase)
                 if (result != null) {
                     output.text = "You: $phrase\n\nISAGI: ${result.message}"
                     speak(result.message)
                 } else {
-                    output.text = "You: $phrase\n\nISAGI: I can handle saved-memory commands and opening the alarm screen right now. Open-ended AI chat is available in the offline AI chat screen."
-                    speak("Open the offline AI chat screen for a conversational response.")
+                    openAiChat(phrase)
                 }
             }
         })
@@ -118,7 +117,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (memoryStore.add(note)) {
                 memoryInput.text.clear()
                 refreshMemory()
-                output.text = "Saved on this phone. You can review or clear your notes here."
+                output.text = "Saved on this phone. ISAGI can use these notes as context in offline chat."
             } else {
                 output.text = "Enter a note of up to 500 characters."
             }
@@ -131,6 +130,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         refreshMemory()
         setContentView(root)
+    }
+
+    private fun openAiChat(prompt: String) {
+        startActivity(Intent(this, LocalAiChatActivity::class.java).apply {
+            putExtra(LocalAiChatActivity.EXTRA_INITIAL_PROMPT, prompt)
+        })
     }
 
     private fun makeButton(label: String, action: () -> Unit): Button = Button(this).apply {
@@ -183,8 +188,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     output.text = "You said: $phrase\n\n${commandResult.message}"
                     speak(commandResult.message)
                 } else {
-                    output.text = "You said: $phrase\n\nOpen the offline AI chat screen for a conversational response."
-                    speak("Open the offline AI chat screen for a conversational response.")
+                    openAiChat(phrase)
                 }
             }
         }

@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.ffmpegkit.llama.Llama
 import dev.ffmpegkit.llama.LlamaConfig
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -32,12 +34,14 @@ class LocalAiChatActivity : Activity() {
     private lateinit var downloadButton: Button
     private lateinit var sendButton: Button
     private val conversation = mutableListOf<Pair<String, String>>()
+    private val memoryStore by lazy { MemoryStore(this) }
 
     private val modelFile: File
         get() = File(File(filesDir, "models"), MODEL_FILE_NAME)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadConversation()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 24, 22, 22)
@@ -57,11 +61,15 @@ class LocalAiChatActivity : Activity() {
             setPadding(8, 12, 8, 12)
         }
         transcript = TextView(this).apply {
-            text = "This first local model can chat without an internet connection after setup. It is a small model, so difficult coding and planning tasks may need a stronger engine later."
-            textSize = 16f
+            textSize = 15f
             setTextColor(Color.WHITE)
             setPadding(16, 18, 16, 18)
             setBackgroundColor(Color.rgb(28, 25, 36))
+            text = if (conversation.isEmpty()) {
+                "ISAGI can answer offline after the model is installed. This compact model is a first step; difficult coding and complex reasoning will be limited."
+            } else {
+                conversation.joinToString("\n\n") { (user, assistant) -> "You:\n$user\n\nISAGI:\n$assistant" }
+            }
         }
         val chatScroll = ScrollView(this).apply { addView(transcript) }
         downloadButton = Button(this).apply {
@@ -88,6 +96,13 @@ class LocalAiChatActivity : Activity() {
         root.addView(promptInput)
         root.addView(sendButton)
         setContentView(root)
+
+        val initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT).orEmpty()
+        if (initialPrompt.isNotBlank()) {
+            promptInput.setText(initialPrompt)
+            if (isModelReady()) sendPrompt()
+            else status.text = "Your question is ready. Download the offline model, then tap Ask ISAGI."
+        }
     }
 
     private fun isModelReady(): Boolean =
@@ -110,6 +125,7 @@ class LocalAiChatActivity : Activity() {
                 status.text = "Model downloaded and verified. Offline chat is ready."
                 downloadButton.text = "Offline model installed"
                 sendButton.isEnabled = true
+                if (promptInput.text.isNotBlank()) sendPrompt()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -183,25 +199,45 @@ class LocalAiChatActivity : Activity() {
             status.text = "Download the offline model before chatting."
             return
         }
+        val commandResult = CommandRouter(this, memoryStore).handle(prompt)
+        if (commandResult != null) {
+            promptInput.text.clear()
+            appendMessage("You", prompt)
+            appendMessage("ISAGI", commandResult.message)
+            conversation.add(prompt to commandResult.message)
+            trimAndSaveConversation()
+            status.text = if (commandResult.launchedSystemUi) "Opened the requested Android/search screen." else "Handled using an approved on-device command."
+            return
+        }
+
         promptInput.text.clear()
         appendMessage("You", prompt)
         sendButton.isEnabled = false
         downloadButton.isEnabled = false
-        status.text = "ISAGI is thinking locally…"
+        status.text = "ISAGI is planning and thinking locally…"
         activityScope.launch {
             try {
-                val contextPrompt = buildContextPrompt(prompt)
+                val memory = memoryStore.all()
+                val recent = conversation.dropLast(1).takeLast(5)
+                val history = recent.joinToString("\n") { (user, assistant) ->
+                    "Earlier user: $user\nEarlier ISAGI: $assistant"
+                }
+                val planContext = AgentPlanner.buildSystemContext(prompt, memory)
                 val answer = withContext(Dispatchers.IO) {
                     val model = Llama.loadModel(
                         modelPath = modelFile.absolutePath,
-                        config = LlamaConfig(contextSize = 2048, threads = 4)
+                        config = LlamaConfig(contextSize = 3072, threads = 4)
                     )
                     try {
                         Llama.complete(
                             model,
-                            prompt = contextPrompt,
-                            systemPrompt = LOCAL_SYSTEM_PROMPT,
-                            maxTokens = 220
+                            prompt = buildString {
+                                if (history.isNotBlank()) appendLine(history)
+                                appendLine("Current request: $prompt")
+                                appendLine("Follow the work-mode checklist in your system instructions. Give the user the answer, not hidden reasoning.")
+                            },
+                            systemPrompt = LOCAL_SYSTEM_PROMPT + "\n\n" + planContext,
+                            maxTokens = 360
                         ).text
                     } finally {
                         Llama.releaseModel(model)
@@ -209,6 +245,7 @@ class LocalAiChatActivity : Activity() {
                 }.trim()
                 val finalAnswer = answer.ifBlank { "I couldn't produce a response. Try asking in a simpler way." }
                 conversation.add(prompt to finalAnswer)
+                trimAndSaveConversation()
                 appendMessage("ISAGI", finalAnswer)
                 status.text = "Answered on-device · your prompt was not sent to a server."
             } catch (error: CancellationException) {
@@ -223,16 +260,30 @@ class LocalAiChatActivity : Activity() {
         }
     }
 
-    private fun buildContextPrompt(current: String): String {
-        val recent = conversation.takeLast(4)
-        val history = recent.joinToString("\n") { (user, assistant) ->
-            "Earlier user: $user\nEarlier ISAGI: $assistant"
-        }
-        return if (history.isBlank()) current else "$history\nCurrent user: $current"
-    }
-
     private fun appendMessage(speaker: String, message: String) {
         transcript.append("\n\n$speaker:\n$message")
+    }
+
+    private fun loadConversation() {
+        val stored = getSharedPreferences(CHAT_PREFS, MODE_PRIVATE).getString(CHAT_HISTORY, null) ?: return
+        try {
+            val array = JSONArray(stored)
+            for (index in 0 until array.length()) {
+                val item = array.getJSONObject(index)
+                conversation.add(item.optString("user") to item.optString("assistant"))
+            }
+        } catch (_: Exception) {
+            conversation.clear()
+        }
+    }
+
+    private fun trimAndSaveConversation() {
+        while (conversation.size > MAX_TURNS) conversation.removeAt(0)
+        val array = JSONArray()
+        conversation.forEach { (user, assistant) ->
+            array.put(JSONObject().put("user", user).put("assistant", assistant))
+        }
+        getSharedPreferences(CHAT_PREFS, MODE_PRIVATE).edit().putString(CHAT_HISTORY, array.toString()).apply()
     }
 
     override fun onDestroy() {
@@ -241,14 +292,18 @@ class LocalAiChatActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_INITIAL_PROMPT = "ai.isagi.assistant.INITIAL_PROMPT"
+        private const val CHAT_PREFS = "isagi_chat_history"
+        private const val CHAT_HISTORY = "turns"
+        private const val MAX_TURNS = 12
         private const val MODEL_FILE_NAME = "qwen3-0.6b-q4_k_m.gguf"
         private const val MIN_MODEL_BYTES = 450_000_000L
         private const val MODEL_URL =
             "https://huggingface.co/tensorblock/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"
         private val LOCAL_SYSTEM_PROMPT = IsagiCoreIdentity.SYSTEM_PROMPT + """
 
-INDEPENDENT THINKING
-Before answering, identify the user's real goal and consider practical alternatives. Suggest one genuinely useful or unconventional idea when it adds value. Give clear answers, concise reasoning, and an actionable next step. Be honest about uncertainty and limits. Never claim to have searched the web, changed files, used phone tools, sent messages, or completed actions unless a connected tool actually did it. This local model cannot browse the internet or execute code; say so when relevant. Do not expose hidden chain-of-thought; provide a short explanation of conclusions instead.
+INDEPENDENT ASSISTANT BEHAVIOUR
+Always try to give a useful answer to the user's request. If the request is unclear, state the assumption or ask one concise clarification. Think through the goal, alternatives, risks and practical next step before answering. Offer an original idea when it genuinely improves the result. For app and design requests, consider visual hierarchy, purposeful motion, accessibility, performance and delightful details. For code, explain assumptions and include test ideas. Do not pretend to browse, execute code, edit files, control apps or complete tasks. This local model cannot access the internet or execute code; say so when relevant. Do not reveal hidden chain-of-thought; give a concise explanation of conclusions.
 """
     }
 }
