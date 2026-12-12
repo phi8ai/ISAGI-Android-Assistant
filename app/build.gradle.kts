@@ -24,7 +24,10 @@ android {
             val storePass = System.getenv("ISAGI_STORE_PASSWORD")
             val keyAliasValue = System.getenv("ISAGI_KEY_ALIAS")
             val keyPass = System.getenv("ISAGI_KEY_PASSWORD")
-            if (!storePath.isNullOrBlank()) storeFile = file(storePath)
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storeType = "PKCS12"
+            }
             if (!storePass.isNullOrBlank()) storePassword = storePass
             if (!keyAliasValue.isNullOrBlank()) keyAlias = keyAliasValue
             if (!keyPass.isNullOrBlank()) keyPassword = keyPass

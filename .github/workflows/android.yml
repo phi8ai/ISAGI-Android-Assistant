@@ -58,7 +58,8 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release APK skipped. Add the four ISAGI signing secrets in repository Settings > Secrets and variables > Actions."
+            echo "::error::Release signing secrets are missing."
+            exit 1
           fi
 
       - name: Restore release signing key
@@ -70,9 +71,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ISAGI_KEY_PASSWORD }}
         run: |
           mkdir -p "$RUNNER_TEMP/isagi-signing"
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/isagi-signing/isagi-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/isagi-signing/isagi-release.p12"
           {
-            printf 'ISAGI_KEYSTORE_PATH=%s\n' "$RUNNER_TEMP/isagi-signing/isagi-release.jks"
+            printf 'ISAGI_KEYSTORE_PATH=%s\n' "$RUNNER_TEMP/isagi-signing/isagi-release.p12"
             printf 'ISAGI_STORE_PASSWORD=%s\n' "$STORE_PASSWORD"
             printf 'ISAGI_KEY_ALIAS=%s\n' "$KEY_ALIAS"
             printf 'ISAGI_KEY_PASSWORD=%s\n' "$KEY_PASSWORD"
