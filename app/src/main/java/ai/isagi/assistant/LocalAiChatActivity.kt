@@ -99,12 +99,14 @@ class LocalAiChatActivity : Activity() {
         status.text = "Connecting to the model host…"
         activityScope.launch {
             try {
-                withContext(Dispatchers.IO) { downloadModelFile() { received, total ->
-                    launch(Dispatchers.Main) {
-                        val percent = if (total > 0L) (received * 100L / total).toInt() else 0
-                        status.text = "Downloading offline model… $percent%"
+                withContext(Dispatchers.IO) {
+                    downloadModelFile { received, total ->
+                        launch(Dispatchers.Main) {
+                            val percent = if (total > 0L) (received * 100L / total).toInt() else 0
+                            status.text = "Downloading offline model… $percent%"
+                        }
                     }
-                } }
+                }
                 status.text = "Model downloaded and verified. Offline chat is ready."
                 downloadButton.text = "Offline model installed"
                 sendButton.isEnabled = true
@@ -243,11 +245,10 @@ class LocalAiChatActivity : Activity() {
         private const val MIN_MODEL_BYTES = 450_000_000L
         private const val MODEL_URL =
             "https://huggingface.co/tensorblock/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"
-        private const val LOCAL_SYSTEM_PROMPT = """
-You are ISAGI, the user's adaptive, practical second-self assistant.
-${IsagiCoreIdentity.SYSTEM_PROMPT}
+        private val LOCAL_SYSTEM_PROMPT = IsagiCoreIdentity.SYSTEM_PROMPT + """
 
-Think independently before answering. Identify the user's real goal, consider practical alternatives, and suggest one genuinely useful or unconventional idea when it adds value. Give clear answers, concise reasoning, and an actionable next step. Be honest about uncertainty and limits. Never claim to have searched the web, changed files, used phone tools, sent messages, or completed actions unless a connected tool actually did it. This local model cannot browse the internet or execute code; say so when relevant. Do not expose hidden chain-of-thought; provide a short explanation of conclusions instead.
+INDEPENDENT THINKING
+Before answering, identify the user's real goal and consider practical alternatives. Suggest one genuinely useful or unconventional idea when it adds value. Give clear answers, concise reasoning, and an actionable next step. Be honest about uncertainty and limits. Never claim to have searched the web, changed files, used phone tools, sent messages, or completed actions unless a connected tool actually did it. This local model cannot browse the internet or execute code; say so when relevant. Do not expose hidden chain-of-thought; provide a short explanation of conclusions instead.
 """
     }
 }
