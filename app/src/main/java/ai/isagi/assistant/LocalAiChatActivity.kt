@@ -204,22 +204,27 @@ class LocalAiChatActivity : Activity() {
             status.text = "Download the offline model before chatting."
             return
         }
-        val commandResult = CommandRouter(this, memoryStore).handle(prompt)
-        if (commandResult != null) {
-            promptInput.text.clear()
-            appendMessage("You", prompt)
-            appendMessage("ISAGI", commandResult.message)
-            conversation.add(prompt to commandResult.message)
-            trimAndSaveConversation()
-            status.text = if (commandResult.launchedSystemUi) "Opened the requested Android/search screen." else "Handled using an approved on-device command."
-            return
+
+        val explicitSearch = OnlineResearch.extractExplicitQuery(prompt)
+        val researchQuery = explicitSearch ?: prompt.takeIf { OnlineResearch.needsFreshInformation(it) }
+        if (researchQuery == null) {
+            val commandResult = CommandRouter(this, memoryStore).handle(prompt)
+            if (commandResult != null) {
+                promptInput.text.clear()
+                appendMessage("You", prompt)
+                appendMessage("ISAGI", commandResult.message)
+                conversation.add(prompt to commandResult.message)
+                trimAndSaveConversation()
+                status.text = if (commandResult.launchedSystemUi) "Opened the requested Android/search screen." else "Handled using an approved on-device command."
+                return
+            }
         }
 
         promptInput.text.clear()
         appendMessage("You", prompt)
         sendButton.isEnabled = false
         downloadButton.isEnabled = false
-        status.text = "ISAGI is planning and thinking locally…"
+        status.text = if (researchQuery != null) "Searching online, then checking the results…" else "ISAGI is planning and thinking locally…"
         activityScope.launch {
             try {
                 val memory = memoryStore.all()
@@ -227,7 +232,24 @@ class LocalAiChatActivity : Activity() {
                 val history = recent.joinToString("\n") { (user, assistant) ->
                     "Earlier user: $user\nEarlier ISAGI: $assistant"
                 }
+                val research = if (researchQuery != null) {
+                    OnlineResearch.search(researchQuery)
+                } else null
+
+                if (research != null && research.sources.isEmpty()) {
+                    val fallback = CommandRouter(this@LocalAiChatActivity, memoryStore)
+                        .handle("search online for $researchQuery")
+                    val message = fallback?.message
+                        ?: "The quick-answer search found no useful snippets. Try a broader query."
+                    conversation.add(prompt to message)
+                    trimAndSaveConversation()
+                    appendMessage("ISAGI", message)
+                    status.text = if (fallback?.launchedSystemUi == true) "No instant answer found; opened full browser search." else "No online answer was found."
+                    return@launch
+                }
+
                 val planContext = AgentPlanner.buildSystemContext(prompt, memory)
+                val researchContext = research?.promptContext().orEmpty()
                 val answer = withContext(Dispatchers.IO) {
                     val model = Llama.loadModel(
                         modelPath = modelFile.absolutePath,
@@ -239,25 +261,37 @@ class LocalAiChatActivity : Activity() {
                             prompt = buildString {
                                 if (history.isNotBlank()) appendLine(history)
                                 appendLine("Current request: $prompt")
+                                if (researchContext.isNotBlank()) {
+                                    appendLine()
+                                    appendLine(researchContext)
+                                }
                                 appendLine("Follow the work-mode checklist in your system instructions. Give the user the answer, not hidden reasoning.")
                             },
                             systemPrompt = LOCAL_SYSTEM_PROMPT + "\n\n" + planContext,
-                            maxTokens = 360
+                            maxTokens = 420
                         ).text
                     } finally {
                         Llama.releaseModel(model)
                     }
                 }.trim()
-                val finalAnswer = answer.ifBlank { "I couldn't produce a response. Try asking in a simpler way." }
+
+                val sourceSuffix = if (research != null && research.sources.isNotEmpty()) {
+                    "\n\nSources checked:\n" + research.sourceList()
+                } else ""
+                val finalAnswer = (answer.ifBlank { "I couldn't produce a response. Try asking in a simpler way." } + sourceSuffix)
                 conversation.add(prompt to finalAnswer)
                 trimAndSaveConversation()
                 appendMessage("ISAGI", finalAnswer)
-                status.text = "Answered on-device · your prompt was not sent to a server."
+                status.text = if (research != null) {
+                    "Answered using online snippets · check the linked sources for full context."
+                } else {
+                    "Answered on-device · your prompt was not sent to a server."
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                status.text = "Local AI error: ${error.message ?: "unknown error"}"
-                appendMessage("ISAGI", "I couldn't load or run the local model. Your saved notes are safe; try again after checking the model file.")
+                status.text = "ISAGI error: ${error.message ?: "unknown error"}"
+                appendMessage("ISAGI", "I couldn't complete that request. Check your connection if it needed online research, or try again.")
             } finally {
                 sendButton.isEnabled = isModelReady()
                 downloadButton.isEnabled = !isModelReady()
@@ -308,7 +342,7 @@ class LocalAiChatActivity : Activity() {
         private val LOCAL_SYSTEM_PROMPT = IsagiCoreIdentity.SYSTEM_PROMPT + """
 
 INDEPENDENT ASSISTANT BEHAVIOUR
-Always try to give a useful answer to the user's request. If the request is unclear, state the assumption or ask one concise clarification. Think through the goal, alternatives, risks and practical next step before answering. Offer an original idea when it genuinely improves the result. For app and design requests, consider visual hierarchy, purposeful motion, accessibility, performance and delightful details. For code, explain assumptions and include test ideas. Do not pretend to browse, execute code, edit files, control apps or complete tasks. This local model cannot access the internet or execute code; say so when relevant. Do not reveal hidden chain-of-thought; give a concise explanation of conclusions.
+Always try to give a useful answer to the user's request. If the request is unclear, state the assumption or ask one concise clarification. Think through the goal, alternatives, risks and practical next step before answering. Offer an original idea when it genuinely improves the result. For app and design requests, consider visual hierarchy, purposeful motion, accessibility, performance and delightful details. For code, explain assumptions and include test ideas. Do not pretend to browse, execute code, edit files, control apps or complete tasks. This local model cannot access the internet or execute code; say so when relevant unless an online research context is provided. Do not reveal hidden chain-of-thought; give a concise explanation of conclusions.
 """
     }
 }
