@@ -1,10 +1,12 @@
 package ai.isagi.assistant
 
+import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.AlarmClock
 
-/** Handles a small set of explicit, on-device commands. Unknown requests are left for the AI layer. */
+/** Handles explicit on-device commands. Unknown requests are reserved for the AI layer. */
 class CommandRouter(private val context: Context, private val memory: MemoryStore) {
     data class Result(val message: String, val launchedSystemUi: Boolean = false)
 
@@ -26,7 +28,34 @@ class CommandRouter(private val context: Context, private val memory: MemoryStor
             else Result("Here is what I remember: " + notes.joinToString(". "))
         }
 
-        val timerMatch = Regex("(?:set )?timer(?: for)? (\\\\d{1,4})\\\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)", RegexOption.IGNORE_CASE)
+        // Explicit web-search commands. This opens the user's chosen/default search app;
+        // it does not scrape pages or claim to summarize results.
+        val searchPrefixes = listOf("search online for ", "search for ", "look up ")
+        val searchPrefix = searchPrefixes.firstOrNull { normalized.startsWith(it) }
+        if (searchPrefix != null) {
+            val query = command.drop(searchPrefix.length).trim()
+            if (query.isBlank()) return Result("Tell me what you'd like me to search for.")
+            return try {
+                val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                    putExtra(SearchManager.QUERY, query)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    context.startActivity(searchIntent)
+                } catch (_: Exception) {
+                    val browserIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(browserIntent)
+                }
+                Result("I opened a web search for: $query. This first search feature opens results; reading and summarising pages is a later upgrade.", true)
+            } catch (_: Exception) {
+                Result("I couldn't open a search app or browser on this phone.")
+            }
+        }
+
+        val timerMatch = Regex("(?:set )?timer(?: for)? (\\d{1,4})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)", RegexOption.IGNORE_CASE)
             .find(command)
         if (timerMatch != null) {
             val amount = timerMatch.groupValues[1].toIntOrNull() ?: return Result("Please give me a valid timer length.")
