@@ -65,13 +65,18 @@ jobs:
         if: steps.release-secrets.outputs.ready == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ISAGI_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ISAGI_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ISAGI_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ISAGI_KEY_PASSWORD }}
         run: |
           mkdir -p "$RUNNER_TEMP/isagi-signing"
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/isagi-signing/isagi-release.jks"
-          echo "ISAGI_KEYSTORE_PATH=$RUNNER_TEMP/isagi-signing/isagi-release.jks" >> "$GITHUB_ENV"
-          echo "ISAGI_STORE_PASSWORD=${{ secrets.ISAGI_STORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "ISAGI_KEY_ALIAS=${{ secrets.ISAGI_KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "ISAGI_KEY_PASSWORD=${{ secrets.ISAGI_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/isagi-signing/isagi-release.jks"
+          {
+            printf 'ISAGI_KEYSTORE_PATH=%s\n' "$RUNNER_TEMP/isagi-signing/isagi-release.jks"
+            printf 'ISAGI_STORE_PASSWORD=%s\n' "$STORE_PASSWORD"
+            printf 'ISAGI_KEY_ALIAS=%s\n' "$KEY_ALIAS"
+            printf 'ISAGI_KEY_PASSWORD=%s\n' "$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Build signed release APK
         if: steps.release-secrets.outputs.ready == 'true'
