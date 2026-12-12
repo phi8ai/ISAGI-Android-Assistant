@@ -58,6 +58,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(makeButton("Set as default assistant") { requestAssistantRole() })
         root.addView(makeButton("Speak to ISAGI") { startVoiceInput() })
+        root.addView(makeButton("Open offline AI chat") {
+            startActivity(Intent(this, LocalAiChatActivity::class.java))
+        })
         val commandInput = EditText(this).apply {
             hint = "Type a command… e.g. Remember my goal is to practise daily"
             setTextColor(android.graphics.Color.WHITE)
@@ -75,11 +78,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } else {
                 val result = CommandRouter(this, MemoryStore(this)).handle(phrase)
                 if (result != null) {
-                    output.text = "You: $phrase\\n\\nISAGI: ${result.message}"
+                    output.text = "You: $phrase\n\nISAGI: ${result.message}"
                     speak(result.message)
                 } else {
-                    output.text = "You: $phrase\\n\\nISAGI: I can handle saved-memory commands and opening the alarm screen right now. Open-ended AI chat is still being built."
-                    speak("I can handle memory and alarm commands right now. More skills are coming.")
+                    output.text = "You: $phrase\n\nISAGI: I can handle saved-memory commands and opening the alarm screen right now. Open-ended AI chat is available in the offline AI chat screen."
+                    speak("Open the offline AI chat screen for a conversational response.")
                 }
             }
         })
@@ -180,8 +183,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     output.text = "You said: $phrase\n\n${commandResult.message}"
                     speak(commandResult.message)
                 } else {
-                    output.text = "You said: $phrase\n\nI heard you. Conversational AI for open-ended requests is the next development milestone."
-                    speak("I heard you say: $phrase. I can save notes and open your alarm screen. More assistant skills are coming.")
+                    output.text = "You said: $phrase\n\nOpen the offline AI chat screen for a conversational response."
+                    speak("Open the offline AI chat screen for a conversational response.")
                 }
             }
         }

@@ -1,0 +1,253 @@
+package ai.isagi.assistant
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dev.ffmpegkit.llama.Llama
+import dev.ffmpegkit.llama.LlamaConfig
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+class LocalAiChatActivity : Activity() {
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var status: TextView
+    private lateinit var transcript: TextView
+    private lateinit var promptInput: EditText
+    private lateinit var downloadButton: Button
+    private lateinit var sendButton: Button
+    private val conversation = mutableListOf<Pair<String, String>>()
+
+    private val modelFile: File
+        get() = File(File(filesDir, "models"), MODEL_FILE_NAME)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 24, 22, 22)
+            setBackgroundColor(Color.rgb(10, 10, 14))
+        }
+        val title = TextView(this).apply {
+            text = "ISAGI · OFFLINE BRAIN"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(0, 8, 0, 12)
+        }
+        status = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+            text = if (isModelReady()) "Offline model ready on this phone." else "One-time model download required · about 484 MB."
+            setPadding(8, 12, 8, 12)
+        }
+        transcript = TextView(this).apply {
+            text = "This first local model can chat without an internet connection after setup. It is a small model, so difficult coding and planning tasks may need a stronger engine later."
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(16, 18, 16, 18)
+            setBackgroundColor(Color.rgb(28, 25, 36))
+        }
+        val chatScroll = ScrollView(this).apply { addView(transcript) }
+        downloadButton = Button(this).apply {
+            text = if (isModelReady()) "Offline model installed" else "Download offline model"
+            isEnabled = !isModelReady()
+            setOnClickListener { downloadModel() }
+        }
+        promptInput = EditText(this).apply {
+            hint = "Ask ISAGI anything…"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setPadding(14, 12, 14, 12)
+            setBackgroundColor(Color.rgb(28, 25, 36))
+        }
+        sendButton = Button(this).apply {
+            text = "Ask ISAGI"
+            isEnabled = isModelReady()
+            setOnClickListener { sendPrompt() }
+        }
+        root.addView(title)
+        root.addView(status)
+        root.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(downloadButton)
+        root.addView(promptInput)
+        root.addView(sendButton)
+        setContentView(root)
+    }
+
+    private fun isModelReady(): Boolean =
+        modelFile.exists() && modelFile.length() >= MIN_MODEL_BYTES && hasGgufHeader(modelFile)
+
+    private fun downloadModel() {
+        downloadButton.isEnabled = false
+        sendButton.isEnabled = false
+        status.text = "Connecting to the model host…"
+        activityScope.launch {
+            try {
+                withContext(Dispatchers.IO) { downloadModelFile() { received, total ->
+                    launch(Dispatchers.Main) {
+                        val percent = if (total > 0L) (received * 100L / total).toInt() else 0
+                        status.text = "Downloading offline model… $percent%"
+                    }
+                } }
+                status.text = "Model downloaded and verified. Offline chat is ready."
+                downloadButton.text = "Offline model installed"
+                sendButton.isEnabled = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status.text = "Download failed: ${error.message ?: "unknown error"}. Check your connection and try again."
+                downloadButton.isEnabled = true
+                sendButton.isEnabled = false
+            }
+        }
+    }
+
+    private fun downloadModelFile(onProgress: (Long, Long) -> Unit) {
+        val directory = modelFile.parentFile ?: throw IOException("Could not create model folder")
+        if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not create model folder")
+        val partial = File(directory, "$MODEL_FILE_NAME.part")
+        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+        }
+        try {
+            connection.connect()
+            if (connection.responseCode !in 200..299) throw IOException("Model host returned HTTP ${connection.responseCode}")
+            val total = connection.contentLengthLong
+            connection.inputStream.use { input ->
+                FileOutputStream(partial).use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    var received = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        received += count
+                        onProgress(received, total)
+                    }
+                    output.fd.sync()
+                }
+            }
+            if (partial.length() < MIN_MODEL_BYTES || !hasGgufHeader(partial)) {
+                partial.delete()
+                throw IOException("The downloaded file failed its GGUF integrity check")
+            }
+            if (modelFile.exists() && !modelFile.delete()) throw IOException("Could not replace the previous model")
+            if (!partial.renameTo(modelFile)) throw IOException("Could not finalise the model file")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun hasGgufHeader(file: File): Boolean {
+        if (!file.isFile || file.length() < 4L) return false
+        return try {
+            file.inputStream().use { input ->
+                input.read() == 'G'.code &&
+                    input.read() == 'G'.code &&
+                    input.read() == 'U'.code &&
+                    input.read() == 'F'.code
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sendPrompt() {
+        val prompt = promptInput.text.toString().trim()
+        if (prompt.isBlank()) {
+            status.text = "Type a question first."
+            return
+        }
+        if (!isModelReady()) {
+            status.text = "Download the offline model before chatting."
+            return
+        }
+        promptInput.text.clear()
+        appendMessage("You", prompt)
+        sendButton.isEnabled = false
+        downloadButton.isEnabled = false
+        status.text = "ISAGI is thinking locally…"
+        activityScope.launch {
+            try {
+                val contextPrompt = buildContextPrompt(prompt)
+                val answer = withContext(Dispatchers.IO) {
+                    val model = Llama.loadModel(
+                        modelPath = modelFile.absolutePath,
+                        config = LlamaConfig(contextSize = 2048, threads = 4)
+                    )
+                    try {
+                        Llama.complete(
+                            model,
+                            prompt = contextPrompt,
+                            systemPrompt = LOCAL_SYSTEM_PROMPT,
+                            maxTokens = 220
+                        ).text
+                    } finally {
+                        Llama.releaseModel(model)
+                    }
+                }.trim()
+                val finalAnswer = answer.ifBlank { "I couldn't produce a response. Try asking in a simpler way." }
+                conversation.add(prompt to finalAnswer)
+                appendMessage("ISAGI", finalAnswer)
+                status.text = "Answered on-device · your prompt was not sent to a server."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status.text = "Local AI error: ${error.message ?: "unknown error"}"
+                appendMessage("ISAGI", "I couldn't load or run the local model. Your saved notes are safe; try again after checking the model file.")
+            } finally {
+                sendButton.isEnabled = isModelReady()
+                downloadButton.isEnabled = !isModelReady()
+            }
+        }
+    }
+
+    private fun buildContextPrompt(current: String): String {
+        val recent = conversation.takeLast(4)
+        val history = recent.joinToString("\n") { (user, assistant) ->
+            "Earlier user: $user\nEarlier ISAGI: $assistant"
+        }
+        return if (history.isBlank()) current else "$history\nCurrent user: $current"
+    }
+
+    private fun appendMessage(speaker: String, message: String) {
+        transcript.append("\n\n$speaker:\n$message")
+    }
+
+    override fun onDestroy() {
+        activityScope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val MODEL_FILE_NAME = "qwen3-0.6b-q4_k_m.gguf"
+        private const val MIN_MODEL_BYTES = 450_000_000L
+        private const val MODEL_URL =
+            "https://huggingface.co/tensorblock/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"
+        private const val LOCAL_SYSTEM_PROMPT = """
+You are ISAGI, the user's adaptive, practical second-self assistant.
+${IsagiCoreIdentity.SYSTEM_PROMPT}
+
+Think independently before answering. Identify the user's real goal, consider practical alternatives, and suggest one genuinely useful or unconventional idea when it adds value. Give clear answers, concise reasoning, and an actionable next step. Be honest about uncertainty and limits. Never claim to have searched the web, changed files, used phone tools, sent messages, or completed actions unless a connected tool actually did it. This local model cannot browse the internet or execute code; say so when relevant. Do not expose hidden chain-of-thought; provide a short explanation of conclusions instead.
+"""
+    }
+}
