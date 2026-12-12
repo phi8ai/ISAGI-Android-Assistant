@@ -14,8 +14,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
@@ -52,8 +50,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun startVoiceInput() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { output.text = "Speech recognition is not available on this device."; return }
-        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudio); return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudio); return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -72,6 +70,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val phrase = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
             if (phrase.isNotBlank()) { output.text = "You said: $phrase\n\nI'm ISAGI. Voice input is connected; the reasoning and device-action engine is the next development milestone."; speak("I heard you say: $phrase. I'm ISAGI. The assistant engine is being built.") }
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == requestAudio && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceInput()
+        else if (requestCode == requestAudio) output.text = "Microphone permission was not granted. You can still use ISAGI with text-based features as they are added."
     }
 
     private fun speak(message: String) { tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "isagi-response") }
