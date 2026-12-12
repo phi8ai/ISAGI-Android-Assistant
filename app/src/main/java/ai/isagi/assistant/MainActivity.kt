@@ -150,8 +150,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } else if (requestCode == requestSpeech && resultCode == RESULT_OK) {
             val phrase = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
             if (phrase.isNotBlank()) {
-                output.text = "You said: $phrase\n\nVoice input is connected. The AI reasoning and device-action engine is the next development milestone."
-                speak("I heard you say: $phrase. I'm ISAGI. The assistant engine is being built.")
+                val commandResult = CommandRouter(this, MemoryStore(this)).handle(phrase)
+                if (commandResult != null) {
+                    output.text = "You said: $phrase\n\n${commandResult.message}"
+                    speak(commandResult.message)
+                } else {
+                    output.text = "You said: $phrase\n\nI heard you. Conversational AI for open-ended requests is the next development milestone."
+                    speak("I heard you say: $phrase. I can save notes and open your alarm screen. More assistant skills are coming.")
+                }
             }
         }
     }
