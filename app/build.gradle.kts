@@ -11,10 +11,30 @@ android {
         applicationId = "ai.isagi.assistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("ISAGI_KEYSTORE_PATH")
+            val storePass = System.getenv("ISAGI_STORE_PASSWORD")
+            val keyAliasValue = System.getenv("ISAGI_KEY_ALIAS")
+            val keyPass = System.getenv("ISAGI_KEY_PASSWORD")
+            if (!storePath.isNullOrBlank()) storeFile = file(storePath)
+            if (!storePass.isNullOrBlank()) storePassword = storePass
+            if (!keyAliasValue.isNullOrBlank()) keyAlias = keyAliasValue
+            if (!keyPass.isNullOrBlank()) keyPassword = keyPass
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
