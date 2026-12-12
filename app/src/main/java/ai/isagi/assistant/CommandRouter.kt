@@ -26,6 +26,34 @@ class CommandRouter(private val context: Context, private val memory: MemoryStor
             else Result("Here is what I remember: " + notes.joinToString(". "))
         }
 
+        val timerMatch = Regex("(?:set )?timer(?: for)? (\\\\d{1,4})\\\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)", RegexOption.IGNORE_CASE)
+            .find(command)
+        if (timerMatch != null) {
+            val amount = timerMatch.groupValues[1].toIntOrNull() ?: return Result("Please give me a valid timer length.")
+            val unit = timerMatch.groupValues[2].lowercase()
+            val multiplier = when {
+                unit.startsWith("sec") -> 1
+                unit.startsWith("min") -> 60
+                else -> 3600
+            }
+            val seconds = amount.toLong() * multiplier
+            if (amount <= 0 || seconds > 86400) {
+                return Result("Choose a timer between 1 second and 24 hours.")
+            }
+            return try {
+                val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                    putExtra(AlarmClock.EXTRA_LENGTH, seconds.toInt())
+                    putExtra(AlarmClock.EXTRA_MESSAGE, "ISAGI timer")
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                Result("I opened your phone's timer screen for $amount $unit. Review it and start the timer there.", true)
+            } catch (_: Exception) {
+                Result("I couldn't open the timer app on this phone. You can still start a timer manually.")
+            }
+        }
+
         val alarmMatch = Regex("(?:set |create )?alarm(?: for)? (\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
             .find(command)
         if (alarmMatch != null) {
